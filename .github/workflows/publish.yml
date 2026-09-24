@@ -1,0 +1,38 @@
+name: publish
+
+# Loads the saved MinIO image attached to the `source-image` release and pushes it, unchanged, to
+# ghcr.io. Publishing from a workflow with GITHUB_TOKEN links the package to this public repository,
+# so it inherits public visibility and anyone can pull it without an account.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: RELEASE.2025-09-07T16-13-09Z
+      ARCHIVE_SHA256: 1c4c12bbe31eef3b4f5ef12db4fee282baaed637f3101cebd2992b44f825a7b1
+    steps:
+      - name: Download the saved image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download source-image --repo "$GITHUB_REPOSITORY" --pattern "minio-$VERSION.tar" --dir .
+
+      - name: Check the archive is the one exported
+        run: echo "$ARCHIVE_SHA256  minio-$VERSION.tar" | sha256sum -c -
+
+      - name: Load it
+        run: docker load -i "minio-$VERSION.tar"
+
+      - name: Log in to the GitHub Container Registry
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push it unchanged
+        run: |
+          docker tag "localhost/minio-mirror:$VERSION" "ghcr.io/althaeion/minio:$VERSION"
+          docker push "ghcr.io/althaeion/minio:$VERSION"
+          docker inspect --format '{{index .RepoDigests 0}}' "ghcr.io/althaeion/minio:$VERSION"
